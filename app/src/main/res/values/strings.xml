@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Okwin eSports</string>
+    <string name="offline_title">No Internet Connection</string>
+    <string name="offline_subtitle">Connect to Wi-Fi or mobile data to load live matches, wallet, and leaderboards.</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_confirm">Confirm</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_share_app">Share App</string>
+    <string name="confirm_dialog_title">Confirm Action</string>
+    <string name="press_back_again_to_exit">Press back again to exit</string>
+    <string name="unable_to_open_link">No app found to open this link.</string>
+    <string name="copied_to_clipboard">Copied to clipboard</string>
+    <string name="share_app_message">Download and play Okwin eSports! Join esports matches and win prizes.</string>
+</resources>

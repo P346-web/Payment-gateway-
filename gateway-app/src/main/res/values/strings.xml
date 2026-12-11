@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Okwin Gateway</string>
+    <string name="notification_listener_label">Okwin UPI Auto-Verify</string>
+    <string name="press_back_again_to_exit">Press back again to exit</string>
+</resources>

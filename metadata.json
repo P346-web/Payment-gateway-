@@ -1,0 +1,6 @@
+{
+  "name": "Okwin eSports",
+  "description": "Esports tournament app with live matches, wallet, leaderboard, chat, and VIP store.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

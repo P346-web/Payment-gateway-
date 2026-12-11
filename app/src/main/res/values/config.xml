@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="firebase_api_key" translatable="false">AIzaSyDsadmAd-gcIhz8ELdkTgW21znNvf9LG3c</string>
+    <string name="firebase_project_id" translatable="false">okwin-esports</string>
+    <string name="imgbb_api_key" translatable="false">4d3486df57ed390c7ca337185635b11d</string>
+    <string name="app_download_share_link" translatable="false">https://tnvesports.github.io/TNVesports/msztournament</string>
+    <string name="developer_telegram_url" translatable="false">https://t.me/OKWinEsports</string>
+</resources>
