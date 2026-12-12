@@ -8,6 +8,14 @@ data class AuthSession(
   val expiresAtMillis: Long,
 )
 
+data class FirebaseTargetConfig(
+  val projectId: String = "",
+  val apiKey: String = "",
+) {
+  val isCustom: Boolean
+    get() = projectId.isNotBlank() && apiKey.isNotBlank()
+}
+
 enum class OrderStatus(val label: String) {
   CREATED("Created"),
   VERIFYING("Verifying"),

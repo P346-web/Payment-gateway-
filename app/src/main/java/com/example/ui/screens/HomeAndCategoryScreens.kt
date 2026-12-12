@@ -52,10 +52,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.model.BannerItem
 import com.example.model.GameCategory
 import com.example.model.Tournament
+import com.example.ui.components.AppNetworkImage
 import com.example.ui.components.TournamentMatchCard
 import com.example.ui.components.openExternalUrl
 import com.example.ui.viewmodel.MyMatchFilter
@@ -122,10 +122,11 @@ fun HomeScreen(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
             elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
           ) {
-            AsyncImage(
-              model = banner.url,
+            AppNetworkImage(
+              url = banner.url,
               contentDescription = "Promotion Banner",
               contentScale = ContentScale.Crop,
+              allowTapRetry = banner.link.isBlank(),
               modifier = Modifier.fillMaxSize(),
             )
           }
@@ -265,10 +266,12 @@ private fun GameCategoryCard(
     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
   ) {
     Column {
-      AsyncImage(
-        model = game.url,
+      AppNetworkImage(
+        url = game.url,
         contentDescription = game.name,
         contentScale = ContentScale.Crop,
+        fallbackIcon = Icons.Filled.SportsEsports,
+        allowTapRetry = false,
         modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
       )
       Text(

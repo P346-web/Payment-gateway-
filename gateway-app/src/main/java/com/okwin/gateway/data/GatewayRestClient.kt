@@ -31,8 +31,11 @@ data class TimestampValue(val isoUtc: String)
 class GatewayRestException(message: String, val code: Int = 0) : Exception(message)
 
 class GatewayRestClient(private val context: Context) {
-  private val apiKey: String = context.getString(R.string.firebase_api_key)
-  private val projectId: String = context.getString(R.string.firebase_project_id)
+  private val defaultApiKey: String = context.getString(R.string.firebase_api_key)
+  private val defaultProjectId: String = context.getString(R.string.firebase_project_id)
+
+  @Volatile private var customProjectId: String = ""
+  @Volatile private var customApiKey: String = ""
 
   private val client =
     OkHttpClient.Builder()
@@ -44,9 +47,35 @@ class GatewayRestClient(private val context: Context) {
       .build()
   private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
-  private val firestoreBaseUrl =
-    "https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)/documents"
-  private val fullDbPrefix = "projects/$projectId/databases/(default)/documents"
+  fun defaultProjectId(): String = defaultProjectId
+
+  fun activeProjectId(): String = customProjectId.ifBlank { defaultProjectId }
+
+  fun activeApiKey(): String = customApiKey.ifBlank { defaultApiKey }
+
+  fun configureTarget(projectId: String, apiKey: String) {
+    val cleanProject = projectId.trim()
+    val cleanKey = apiKey.trim()
+    if (cleanProject.isBlank() && cleanKey.isBlank()) {
+      customProjectId = ""
+      customApiKey = ""
+      return
+    }
+    require(isValidFirebaseProjectId(cleanProject)) {
+      "Invalid Firebase Project ID (lowercase letters, digits, hyphens; 6-30 chars)."
+    }
+    require(isValidFirebaseApiKey(cleanKey)) {
+      "Invalid Firebase Web API Key format."
+    }
+    customProjectId = cleanProject
+    customApiKey = cleanKey
+  }
+
+  private fun firestoreBaseUrl(): String =
+    "https://firestore.googleapis.com/v1/projects/${activeProjectId()}/databases/(default)/documents"
+
+  private fun fullDbPrefix(): String =
+    "projects/${activeProjectId()}/databases/(default)/documents"
 
   suspend fun signInWithPassword(email: String, password: String): AuthSession =
     withContext(Dispatchers.IO) {
@@ -58,7 +87,7 @@ class GatewayRestClient(private val context: Context) {
         }
       val req =
         Request.Builder()
-          .url("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$apiKey")
+          .url("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${activeApiKey()}")
           .post(payload.toString().toRequestBody(jsonMediaType))
           .build()
       parseAuthResponse(executeJson(req), email)
@@ -73,7 +102,7 @@ class GatewayRestClient(private val context: Context) {
           .build()
       val req =
         Request.Builder()
-          .url("https://securetoken.googleapis.com/v1/token?key=$apiKey")
+          .url("https://securetoken.googleapis.com/v1/token?key=${activeApiKey()}")
           .post(body)
           .build()
       val json = executeJson(req)
@@ -89,7 +118,7 @@ class GatewayRestClient(private val context: Context) {
 
   suspend fun getDocument(path: String, idToken: String? = null): FirestoreDoc? =
     withContext(Dispatchers.IO) {
-      val builder = Request.Builder().url("$firestoreBaseUrl/${path.trimStart('/')}")
+      val builder = Request.Builder().url("${firestoreBaseUrl()}/${path.trimStart('/')}")
       if (!idToken.isNullOrBlank()) builder.header("Authorization", "Bearer $idToken")
       val req = builder.get().build()
       try {
@@ -107,7 +136,7 @@ class GatewayRestClient(private val context: Context) {
   ): List<FirestoreDoc> =
     withContext(Dispatchers.IO) {
       val base =
-        "$firestoreBaseUrl/${collectionPath.trimStart('/')}"
+        "${firestoreBaseUrl()}/${collectionPath.trimStart('/')}"
           .toHttpUrlOrNull()
           ?.newBuilder()
           ?.addQueryParameter("pageSize", pageSize.toString())
@@ -154,7 +183,7 @@ class GatewayRestClient(private val context: Context) {
       val body = JSONObject().put("structuredQuery", structuredQuery)
       val builder =
         Request.Builder()
-          .url("$firestoreBaseUrl:runQuery")
+          .url("${firestoreBaseUrl()}:runQuery")
           .post(body.toString().toRequestBody(jsonMediaType))
       if (!idToken.isNullOrBlank()) builder.header("Authorization", "Bearer $idToken")
       val raw = executeRaw(builder.build())
@@ -175,7 +204,7 @@ class GatewayRestClient(private val context: Context) {
   ): FirestoreDoc =
     withContext(Dispatchers.IO) {
       val base =
-        "$firestoreBaseUrl/${collectionPath.trimStart('/')}"
+        "${firestoreBaseUrl()}/${collectionPath.trimStart('/')}"
           .toHttpUrlOrNull()
           ?.newBuilder()
           ?.apply { if (!documentId.isNullOrBlank()) addQueryParameter("documentId", documentId) }
@@ -199,7 +228,7 @@ class GatewayRestClient(private val context: Context) {
   ): FirestoreDoc =
     withContext(Dispatchers.IO) {
       val base =
-        "$firestoreBaseUrl/${path.trimStart('/')}"
+        "${firestoreBaseUrl()}/${path.trimStart('/')}"
           .toHttpUrlOrNull()
           ?.newBuilder()
           ?.apply {
@@ -239,7 +268,7 @@ class GatewayRestClient(private val context: Context) {
           put(
             "transform",
             JSONObject().apply {
-              put("document", "$fullDbPrefix/${documentPath.trimStart('/')}")
+              put("document", "${fullDbPrefix()}/${documentPath.trimStart('/')}")
               put("fieldTransforms", transforms)
             },
           )
@@ -247,7 +276,7 @@ class GatewayRestClient(private val context: Context) {
       val body = JSONObject().put("writes", JSONArray().put(write))
       val req =
         Request.Builder()
-          .url("$firestoreBaseUrl:commit")
+          .url("${firestoreBaseUrl()}:commit")
           .header("Authorization", "Bearer $idToken")
           .post(body.toString().toRequestBody(jsonMediaType))
           .build()
@@ -390,6 +419,15 @@ class GatewayRestClient(private val context: Context) {
   }
 
   companion object {
+    private val PROJECT_ID_REGEX = Regex("^[a-z][a-z0-9-]{4,29}$")
+    private val API_KEY_REGEX = Regex("^[A-Za-z0-9_-]{20,80}$")
+
+    fun isValidFirebaseProjectId(projectId: String): Boolean =
+      PROJECT_ID_REGEX.matches(projectId.trim())
+
+    fun isValidFirebaseApiKey(apiKey: String): Boolean =
+      API_KEY_REGEX.matches(apiKey.trim())
+
     fun nowTimestamp(): TimestampValue = TimestampValue(formatIsoUtc(System.currentTimeMillis()))
 
     fun formatIsoUtc(millis: Long): String {

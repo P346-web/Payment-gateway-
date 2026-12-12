@@ -200,15 +200,17 @@ fun OrdersDashboardScreen(
       onDismissRequest = { approveTarget = null },
       title = { Text("Verify & Credit ₹${target.amount}?", fontWeight = FontWeight.Bold) },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text("Order ${target.orderId} for ${target.userEmail.ifBlank { target.userId }}")
-          OutlinedTextField(
-            value = utrField,
-            onValueChange = { utrField = it.filter { ch -> ch.isDigit() || ch.isLetter() }.take(18) },
-            label = { Text("UTR / Ref No (optional)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-          )
+        ProvideSafeTextToolbar {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Order ${target.orderId} for ${target.userEmail.ifBlank { target.userId }}")
+            OutlinedTextField(
+              value = utrField,
+              onValueChange = { utrField = it.filter { ch -> ch.isDigit() || ch.isLetter() }.take(18) },
+              label = { Text("UTR / Ref No (optional)") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
+            )
+          }
         }
       },
       confirmButton = {
@@ -234,14 +236,16 @@ fun OrdersDashboardScreen(
       onDismissRequest = { failTarget = null },
       title = { Text("Mark Payment Failed?", fontWeight = FontWeight.Bold) },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text("User will see Failed status and ₹0 will be credited.")
-          OutlinedTextField(
-            value = reason,
-            onValueChange = { reason = it },
-            label = { Text("Failure Reason") },
-            modifier = Modifier.fillMaxWidth(),
-          )
+        ProvideSafeTextToolbar {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("User will see Failed status and ₹0 will be credited.")
+            OutlinedTextField(
+              value = reason,
+              onValueChange = { reason = it },
+              label = { Text("Failure Reason") },
+              modifier = Modifier.fillMaxWidth(),
+            )
+          }
         }
       },
       confirmButton = {
@@ -267,13 +271,15 @@ fun OrdersDashboardScreen(
       onDismissRequest = { cancelTarget = null },
       title = { Text("Cancel Order ${target.orderId}?", fontWeight = FontWeight.Bold) },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          OutlinedTextField(
-            value = reason,
-            onValueChange = { reason = it },
-            label = { Text("Cancel Reason") },
-            modifier = Modifier.fillMaxWidth(),
-          )
+        ProvideSafeTextToolbar {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+              value = reason,
+              onValueChange = { reason = it },
+              label = { Text("Cancel Reason") },
+              modifier = Modifier.fillMaxWidth(),
+            )
+          }
         }
       },
       confirmButton = {
@@ -725,6 +731,7 @@ fun CancelManagementScreen(orders: List<GatewayOrder>) {
 @Composable
 fun GatewaySetupScreen(
   merchantEmail: String,
+  activeProjectId: String,
   settings: GatewaySettings,
   prefs: GatewayPreferences,
   isBusy: Boolean,
@@ -758,6 +765,14 @@ fun GatewaySetupScreen(
             Column {
               Text("Merchant Account", fontWeight = FontWeight.Bold, fontSize = 15.sp)
               Text(merchantEmail, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              if (activeProjectId.isNotBlank()) {
+                Text(
+                  text = "Firebase Project: $activeProjectId",
+                  fontSize = 11.sp,
+                  fontFamily = FontFamily.Monospace,
+                  color = GatewayGreen,
+                )
+              }
             }
           }
           HorizontalDivider()

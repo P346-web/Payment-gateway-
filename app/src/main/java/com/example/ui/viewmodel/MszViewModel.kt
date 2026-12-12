@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 class MszViewModel(application: Application) : AndroidViewModel(application) {
   companion object {
     const val APP_VERSION = 1
+    private const val TAB_SYNC_TTL_MS = 15_000L
   }
 
   private val repository =
@@ -42,6 +43,10 @@ class MszViewModel(application: Application) : AndroidViewModel(application) {
   private var globalChatJob: Job? = null
   private var dmChatJob: Job? = null
   private var lastGlobalChatMillis: Long = 0L
+  private var lastHomeSyncMs: Long = 0L
+  private var lastWalletSyncMs: Long = 0L
+  private var lastRankSyncMs: Long = 0L
+  private var lastProfileSyncMs: Long = 0L
 
   init {
     bootstrapApp()
@@ -49,37 +54,107 @@ class MszViewModel(application: Application) : AndroidViewModel(application) {
 
   private fun bootstrapApp() {
     viewModelScope.launch {
-      loadConfigInternal()
-      val session = repository.restoreSession()
-      if (session != null) {
-        onSessionEstablished()
-      } else {
+      val boot = repository.loadBootstrapState()
+      val cachedSettings = boot.cache.settings
+      val cachedSocials = boot.cache.socials
+      if (cachedSettings != null || cachedSocials != null) {
+        _uiState.update { state ->
+          val nextSettings = cachedSettings ?: state.settings
+          state.copy(
+            settings = nextSettings,
+            socials = cachedSocials ?: state.socials,
+            forceUpdateRequired = nextSettings.latestVersion > APP_VERSION,
+          )
+        }
+      }
+
+      val storedSession = boot.session
+      if (storedSession == null) {
         _uiState.update { it.copy(authStage = AuthStage.UNAUTHENTICATED) }
+        loadConfigInternal()
+        return@launch
+      }
+
+      repository.seedSession(storedSession)
+      val cachedUser = boot.cache.user
+      if (cachedUser != null && cachedUser.uid == storedSession.uid && cachedUser.status != "Blocked") {
+        // Instant cold start from local snapshot while fresh Firestore state syncs in parallel
+        _uiState.update { state ->
+          state.copy(
+            authStage = AuthStage.AUTHENTICATED,
+            user = cachedUser,
+            banners = boot.cache.banners,
+            games = boot.cache.games,
+            tournaments = boot.cache.tournaments,
+            leaderboard = boot.cache.leaderboard,
+          )
+        }
+        val validSession = repository.ensureValidSession()
+        if (validSession == null) {
+          _uiState.update { it.copy(authStage = AuthStage.UNAUTHENTICATED, user = null) }
+          loadConfigInternal()
+          return@launch
+        }
+        coroutineScope {
+          val cfgJob = async { loadConfigInternal() }
+          val profJob = async { runCatching { repository.fetchUserProfile() }.getOrNull() }
+          val cfg = cfgJob.await()
+          val freshProfile = profJob.await()
+          if (freshProfile == null || freshProfile.status == "Blocked") {
+            repository.logout(decrementLiveCount = false)
+            _uiState.update { it.copy(authStage = AuthStage.UNAUTHENTICATED, user = null) }
+            if (freshProfile?.status == "Blocked") {
+              showToast("Account Blocked by Admin.", isError = true)
+            }
+            return@coroutineScope
+          }
+          lastProfileSyncMs = System.currentTimeMillis()
+          _uiState.update { it.copy(user = freshProfile) }
+          if (cfg != null) {
+            _uiState.update { it.copy(appStatus = cfg.appStatus) }
+          }
+        }
+        if (_uiState.value.authStage == AuthStage.AUTHENTICATED) {
+          startLivePolling()
+          viewModelScope.launch { repository.incrementLiveCount(1) }
+          refreshAllAuthenticatedData()
+        }
+      } else {
+        val validSession = repository.ensureValidSession()
+        if (validSession != null) {
+          onSessionEstablished()
+        } else {
+          _uiState.update { it.copy(authStage = AuthStage.UNAUTHENTICATED) }
+          loadConfigInternal()
+        }
       }
     }
   }
 
-  private suspend fun loadConfigInternal() {
-    runCatching {
-      val (settings, socials, liveCount) = repository.fetchAppConfig()
+  private suspend fun loadConfigInternal(): com.example.data.FetchedAppConfig? {
+    return runCatching {
+      val cfg = repository.fetchAppConfigFull()
       _uiState.update {
         it.copy(
-          settings = settings,
-          socials = socials,
-          liveActiveCount = liveCount,
-          forceUpdateRequired = settings.latestVersion > APP_VERSION,
+          settings = cfg.settings,
+          socials = cfg.socials,
+          liveActiveCount = cfg.liveCount,
+          appStatus = cfg.appStatus,
+          forceUpdateRequired = cfg.settings.latestVersion > APP_VERSION,
         )
       }
-    }
+      cfg
+    }.getOrNull()
   }
 
   private suspend fun onSessionEstablished() {
     try {
-      val profile = coroutineScope {
+      val (profile, homeData) = coroutineScope {
         val configJob = async { loadConfigInternal() }
         val profileJob = async { repository.fetchUserProfile() }
+        val homeJob = async { runCatching { repository.fetchHomeData() }.getOrNull() }
         configJob.await()
-        profileJob.await()
+        profileJob.await() to homeJob.await()
       }
       if (profile == null) {
         repository.logout(decrementLiveCount = false)
@@ -92,19 +167,33 @@ class MszViewModel(application: Application) : AndroidViewModel(application) {
         showToast("Account Blocked by Admin.", isError = true)
         return
       }
-      _uiState.update { it.copy(authStage = AuthStage.AUTHENTICATED, user = profile) }
+      lastProfileSyncMs = System.currentTimeMillis()
+      _uiState.update { state ->
+        state.copy(
+          authStage = AuthStage.AUTHENTICATED,
+          user = profile,
+          banners = homeData?.first ?: state.banners,
+          games = homeData?.second ?: state.games,
+          tournaments = homeData?.third ?: state.tournaments,
+          isHomeLoading = false,
+        )
+      }
+      if (homeData != null) {
+        lastHomeSyncMs = System.currentTimeMillis()
+      }
       startLivePolling()
       viewModelScope.launch { repository.incrementLiveCount(1) }
-      refreshAllAuthenticatedData()
+      refreshAllAuthenticatedData(skipHome = homeData != null)
     } catch (e: Exception) {
       _uiState.update { it.copy(authStage = AuthStage.UNAUTHENTICATED) }
       showToast(e.message ?: "Unable to load profile", isError = true)
     }
   }
 
-  private fun refreshAllAuthenticatedData() {
-    loadHomeData()
-    loadTransactionsAndNotifications()
+  private fun refreshAllAuthenticatedData(skipHome: Boolean = false) {
+    if (!skipHome) loadHomeData(force = true)
+    loadTransactionsAndNotifications(force = true)
+    loadLeaderboard(force = true)
     loadReferrals()
     checkAirdrop()
   }
@@ -120,31 +209,24 @@ class MszViewModel(application: Application) : AndroidViewModel(application) {
           val tabJob =
             async {
               when (_uiState.value.currentTab) {
-                MainTab.HOME -> {
+                MainTab.HOME, MainTab.HELP, MainTab.PROFILE -> {
                   runCatching { repository.fetchHomeData() }.getOrNull()?.let { (b, g, t) ->
+                    lastHomeSyncMs = System.currentTimeMillis()
                     _uiState.update { it.copy(banners = b, games = g, tournaments = t) }
                   }
                 }
                 MainTab.WALLET -> loadTransactionsSync()
                 MainTab.RANK -> {
                   runCatching { repository.fetchLeaderboard() }.getOrNull()?.let { list ->
+                    lastRankSyncMs = System.currentTimeMillis()
                     _uiState.update { it.copy(leaderboard = list) }
-                  }
-                }
-                MainTab.HELP -> {
-                  runCatching { repository.fetchHomeData() }.getOrNull()?.let { (b, g, t) ->
-                    _uiState.update { it.copy(banners = b, games = g, tournaments = t) }
-                  }
-                }
-                MainTab.PROFILE -> {
-                  runCatching { repository.fetchHomeData() }.getOrNull()?.let { (b, g, t) ->
-                    _uiState.update { it.copy(banners = b, games = g, tournaments = t) }
                   }
                 }
               }
             }
           cfg.await()
           prof.await()?.let { profile ->
+            lastProfileSyncMs = System.currentTimeMillis()
             _uiState.update { it.copy(user = profile) }
           }
           tabJob.await()
@@ -162,27 +244,29 @@ class MszViewModel(application: Application) : AndroidViewModel(application) {
         val cfg = async { loadConfigInternal() }
         val prof = async { runCatching { repository.fetchUserProfile() }.getOrNull() }
         cfg.await()
-        prof.await()?.let { profile -> _uiState.update { it.copy(user = profile) } }
+        prof.await()?.let { profile ->
+          lastProfileSyncMs = System.currentTimeMillis()
+          _uiState.update { it.copy(user = profile) }
+        }
       }
     }
   }
 
   private suspend fun loadTransactionsSync() {
-    val txns = runCatching { repository.fetchTransactions(_uiState.value.settings.referralBonus) }.getOrNull() ?: return
-    val orders = runCatching { repository.fetchPaymentOrders() }.getOrDefault(_uiState.value.paymentOrders)
-    val user = _uiState.value.user
-    val (notifs, unread) =
-      if (user != null) {
-        runCatching { repository.fetchNotifications(user, txns) }.getOrDefault(emptyList<com.example.model.NotificationItem>() to 0)
-      } else {
-        emptyList<com.example.model.NotificationItem>() to 0
-      }
+    val bundle =
+      runCatching {
+        repository.fetchWalletBundle(
+          user = _uiState.value.user,
+          referralBonus = _uiState.value.settings.referralBonus,
+        )
+      }.getOrNull() ?: return
+    lastWalletSyncMs = System.currentTimeMillis()
     _uiState.update {
       it.copy(
-        transactions = txns,
-        paymentOrders = orders,
-        notifications = notifs,
-        unreadNotifCount = unread,
+        transactions = bundle.transactions,
+        paymentOrders = bundle.paymentOrders,
+        notifications = bundle.notifications,
+        unreadNotifCount = bundle.unreadCount,
       )
     }
   }
@@ -191,6 +275,7 @@ class MszViewModel(application: Application) : AndroidViewModel(application) {
     livePollingJob?.cancel()
     livePollingJob =
       viewModelScope.launch {
+        delay(12_000L)
         while (isActive) {
           runCatching {
             coroutineScope {
@@ -201,7 +286,7 @@ class MszViewModel(application: Application) : AndroidViewModel(application) {
               _uiState.update { it.copy(appStatus = status, liveActiveCount = liveCount) }
             }
           }
-          delay(12_000L)
+          delay(15_000L)
         }
       }
   }
@@ -263,6 +348,10 @@ class MszViewModel(application: Application) : AndroidViewModel(application) {
       stopMatchChat()
       stopGlobalChat()
       stopDirectMessages()
+      lastHomeSyncMs = 0L
+      lastWalletSyncMs = 0L
+      lastRankSyncMs = 0L
+      lastProfileSyncMs = 0L
       repository.logout(decrementLiveCount = true)
       _uiState.update {
         MszUiState(
@@ -275,17 +364,33 @@ class MszViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  private fun isStale(lastSyncMs: Long): Boolean =
+    System.currentTimeMillis() - lastSyncMs >= TAB_SYNC_TTL_MS
+
   fun selectTab(tab: MainTab) {
     _uiState.update { it.copy(currentTab = tab, selectedCategory = null) }
+    val state = _uiState.value
     when (tab) {
-      MainTab.HOME -> loadHomeData()
-      MainTab.WALLET -> {
-        refreshProfile()
-        loadTransactionsAndNotifications()
+      MainTab.HOME -> {
+        if (isStale(lastHomeSyncMs) || (state.banners.isEmpty() && state.tournaments.isEmpty())) {
+          loadHomeData(force = false)
+        }
       }
-      MainTab.RANK -> loadLeaderboard()
+      MainTab.WALLET -> {
+        if (isStale(lastProfileSyncMs)) refreshProfile()
+        if (isStale(lastWalletSyncMs) || state.transactions.isEmpty()) {
+          loadTransactionsAndNotifications(force = false)
+        }
+      }
+      MainTab.RANK -> {
+        if (isStale(lastRankSyncMs) || state.leaderboard.isEmpty()) {
+          loadLeaderboard(force = false)
+        }
+      }
       MainTab.HELP -> Unit
-      MainTab.PROFILE -> refreshProfile()
+      MainTab.PROFILE -> {
+        if (isStale(lastProfileSyncMs)) refreshProfile()
+      }
     }
   }
 
@@ -304,16 +409,22 @@ class MszViewModel(application: Application) : AndroidViewModel(application) {
   fun refreshProfile() {
     viewModelScope.launch {
       runCatching { repository.fetchUserProfile() }.getOrNull()?.let { profile ->
+        lastProfileSyncMs = System.currentTimeMillis()
         _uiState.update { it.copy(user = profile) }
       }
     }
   }
 
-  fun loadHomeData() {
+  fun loadHomeData(force: Boolean = true) {
     viewModelScope.launch {
-      _uiState.update { it.copy(isHomeLoading = true) }
+      val state = _uiState.value
+      val showSpinner = state.banners.isEmpty() && state.games.isEmpty() && state.tournaments.isEmpty()
+      if (showSpinner) {
+        _uiState.update { it.copy(isHomeLoading = true) }
+      }
       runCatching { repository.fetchHomeData() }
         .onSuccess { (banners, games, tournaments) ->
+          lastHomeSyncMs = System.currentTimeMillis()
           _uiState.update {
             it.copy(
               banners = banners,
@@ -325,32 +436,32 @@ class MszViewModel(application: Application) : AndroidViewModel(application) {
         }
         .onFailure { err ->
           _uiState.update { it.copy(isHomeLoading = false) }
-          showToast(err.message ?: "Unable to load matches", isError = true)
+          if (force || showSpinner) {
+            showToast(err.message ?: "Unable to load matches", isError = true)
+          }
         }
     }
   }
 
-  fun loadTransactionsAndNotifications() {
+  fun loadTransactionsAndNotifications(force: Boolean = true) {
     viewModelScope.launch {
-      _uiState.update { it.copy(isWalletLoading = true) }
+      val showSpinner = _uiState.value.transactions.isEmpty()
+      if (showSpinner) {
+        _uiState.update { it.copy(isWalletLoading = true) }
+      }
       runCatching {
-        coroutineScope {
-          val txJob = async { repository.fetchTransactions(_uiState.value.settings.referralBonus) }
-          val ordJob = async { runCatching { repository.fetchPaymentOrders() }.getOrDefault(emptyList()) }
-          val txns = txJob.await()
-          val orders = ordJob.await()
-          val user = _uiState.value.user
-          val (notifs, unread) =
-            if (user != null) repository.fetchNotifications(user, txns) else emptyList<com.example.model.NotificationItem>() to 0
-          Triple(txns, orders, Triple(notifs, unread, Unit))
-        }
-      }.onSuccess { (txns, orders, notifPair) ->
+        repository.fetchWalletBundle(
+          user = _uiState.value.user,
+          referralBonus = _uiState.value.settings.referralBonus,
+        )
+      }.onSuccess { bundle ->
+        lastWalletSyncMs = System.currentTimeMillis()
         _uiState.update {
           it.copy(
-            transactions = txns,
-            paymentOrders = orders,
-            notifications = notifPair.first,
-            unreadNotifCount = notifPair.second,
+            transactions = bundle.transactions,
+            paymentOrders = bundle.paymentOrders,
+            notifications = bundle.notifications,
+            unreadNotifCount = bundle.unreadCount,
             isWalletLoading = false,
           )
         }
@@ -367,16 +478,22 @@ class MszViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun loadLeaderboard() {
+  fun loadLeaderboard(force: Boolean = true) {
     viewModelScope.launch {
-      _uiState.update { it.copy(isLeaderboardLoading = true) }
+      val showSpinner = _uiState.value.leaderboard.isEmpty()
+      if (showSpinner) {
+        _uiState.update { it.copy(isLeaderboardLoading = true) }
+      }
       runCatching { repository.fetchLeaderboard() }
         .onSuccess { list ->
+          lastRankSyncMs = System.currentTimeMillis()
           _uiState.update { it.copy(leaderboard = list, isLeaderboardLoading = false) }
         }
         .onFailure {
           _uiState.update { it.copy(isLeaderboardLoading = false) }
-          showToast("Error loading leaderboard", isError = true)
+          if (force || showSpinner) {
+            showToast("Error loading leaderboard", isError = true)
+          }
         }
     }
   }

@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.AppSettings
+import com.example.ui.components.resolveImageModel
 
 @Composable
 fun AuthScreen(
@@ -110,7 +111,7 @@ fun AuthScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
         AsyncImage(
-          model = settings.logoUrl.ifBlank { R.drawable.web_logo },
+          model = resolveImageModel(settings.logoUrl) ?: R.drawable.web_logo,
           placeholder = painterResource(R.drawable.web_logo),
           error = painterResource(R.drawable.web_logo),
           contentDescription = settings.appName,

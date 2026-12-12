@@ -28,6 +28,8 @@ class GatewaySessionStore(private val context: Context) {
   private val keyListenAll = booleanPreferencesKey("gw_listen_all")
   private val keyWebhookUrl = stringPreferencesKey("gw_webhook_url")
   private val keyWebhookSecret = stringPreferencesKey("gw_webhook_secret")
+  private val keyFirebaseProjectId = stringPreferencesKey("gw_firebase_project_id")
+  private val keyFirebaseApiKey = stringPreferencesKey("gw_firebase_api_key")
 
   suspend fun saveSession(session: AuthSession) {
     context.gatewayDataStore.edit { prefs ->
@@ -59,6 +61,31 @@ class GatewaySessionStore(private val context: Context) {
       prefs.remove(keyIdToken)
       prefs.remove(keyRefreshToken)
       prefs.remove(keyExpiresAt)
+    }
+  }
+
+  suspend fun loadFirebaseTarget(): com.okwin.gateway.model.FirebaseTargetConfig {
+    return context.gatewayDataStore.data
+      .map { prefs ->
+        com.okwin.gateway.model.FirebaseTargetConfig(
+          projectId = prefs[keyFirebaseProjectId] ?: "",
+          apiKey = prefs[keyFirebaseApiKey] ?: "",
+        )
+      }
+      .first()
+  }
+
+  suspend fun saveFirebaseTarget(target: com.okwin.gateway.model.FirebaseTargetConfig) {
+    context.gatewayDataStore.edit { prefs ->
+      val pid = target.projectId.trim()
+      val key = target.apiKey.trim()
+      if (pid.isBlank() || key.isBlank()) {
+        prefs.remove(keyFirebaseProjectId)
+        prefs.remove(keyFirebaseApiKey)
+      } else {
+        prefs[keyFirebaseProjectId] = pid
+        prefs[keyFirebaseApiKey] = key
+      }
     }
   }
 

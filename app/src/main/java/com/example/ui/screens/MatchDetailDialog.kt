@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -77,16 +78,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
 import com.example.data.TournamentRepository
 import com.example.model.ChatMessage
 import com.example.model.Tournament
 import com.example.model.UserProfile
+import com.example.ui.components.AppNetworkImage
 import com.example.ui.components.AvatarView
 import com.example.ui.components.FloatingToastBanner
 import com.example.ui.components.LiveCountdownLabel
+import com.example.ui.components.ProvideSafeTextToolbar
 import com.example.ui.components.VerifiedBlueTick
 import com.example.ui.components.copyTextToClipboard
+import com.example.ui.components.rememberClearInputOverlays
 import com.example.ui.theme.BrandGold
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.SuccessGreen
@@ -108,14 +111,7 @@ fun MatchDetailDialog(
   onDismiss: () -> Unit,
 ) {
   val context = LocalContext.current
-  val focusManager = LocalFocusManager.current
-  val keyboardController = LocalSoftwareKeyboardController.current
-  val textToolbar = LocalTextToolbar.current
-  val clearInputOverlays = {
-    if (textToolbar.status == TextToolbarStatus.Shown) textToolbar.hide()
-    focusManager.clearFocus(force = true)
-    keyboardController?.hide()
-  }
+  var clearInputOverlays by remember { mutableStateOf({}) }
   val safeDismiss = {
     clearInputOverlays()
     onDismiss()
@@ -149,7 +145,10 @@ fun MatchDetailDialog(
     onDismissRequest = safeDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
-    Box(modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.88f).imePadding()) {
+    ProvideSafeTextToolbar {
+      val innerClear = rememberClearInputOverlays()
+      LaunchedEffect(innerClear) { clearInputOverlays = innerClear }
+      Box(modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.88f).imePadding()) {
       Card(
         modifier = Modifier.fillMaxSize(),
         shape = RoundedCornerShape(20.dp),
@@ -164,10 +163,12 @@ fun MatchDetailDialog(
               .background(Color(0xFFE0E0E0)),
         ) {
           if (tournament.banner.isNotBlank()) {
-            AsyncImage(
-              model = tournament.banner,
+            AppNetworkImage(
+              url = tournament.banner,
               contentDescription = tournament.name,
               contentScale = ContentScale.Crop,
+              fallbackIcon = Icons.Filled.SportsEsports,
+              allowTapRetry = true,
               modifier = Modifier.fillMaxSize(),
             )
           }
@@ -701,7 +702,7 @@ fun MatchDetailDialog(
                 )
                 IconButton(
                   onClick = {
-                    if (textToolbar.status == TextToolbarStatus.Shown) textToolbar.hide()
+                    clearInputOverlays()
                     onSendChat(tournament.id, chatInput) { chatInput = "" }
                   },
                   modifier =
@@ -725,6 +726,7 @@ fun MatchDetailDialog(
       toast = toast,
       modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
     )
+      }
     }
   }
 }

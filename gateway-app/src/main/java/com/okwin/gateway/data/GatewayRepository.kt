@@ -1,6 +1,7 @@
 package com.okwin.gateway.data
 
 import com.okwin.gateway.model.AuthSession
+import com.okwin.gateway.model.FirebaseTargetConfig
 import com.okwin.gateway.model.GatewayOrder
 import com.okwin.gateway.model.GatewayPreferences
 import com.okwin.gateway.model.GatewaySettings
@@ -26,7 +27,26 @@ class GatewayRepository(
 ) {
   private var cachedSession: AuthSession? = null
 
+  fun defaultProjectId(): String = rest.defaultProjectId()
+
+  fun activeProjectId(): String = rest.activeProjectId()
+
+  suspend fun loadFirebaseTarget(): FirebaseTargetConfig {
+    val target = store.loadFirebaseTarget()
+    runCatching {
+      rest.configureTarget(target.projectId, target.apiKey)
+    }.onFailure {
+      rest.configureTarget("", "")
+      store.saveFirebaseTarget(FirebaseTargetConfig())
+    }
+    return FirebaseTargetConfig(
+      projectId = if (target.isCustom) rest.activeProjectId() else "",
+      apiKey = if (target.isCustom) rest.activeApiKey() else "",
+    )
+  }
+
   suspend fun restoreSession(): AuthSession? {
+    loadFirebaseTarget()
     val stored = store.loadSession() ?: return null
     cachedSession = stored
     return ensureFreshSession()
@@ -51,11 +71,31 @@ class GatewayRepository(
     return ensureFreshSession() ?: throw IllegalStateException("Session expired. Sign in again.")
   }
 
-  suspend fun login(email: String, password: String): AuthSession {
-    val session = rest.signInWithPassword(email, password)
-    cachedSession = session
-    store.saveSession(session)
-    return session
+  suspend fun login(
+    email: String,
+    password: String,
+    customProjectId: String = "",
+    customApiKey: String = "",
+  ): AuthSession {
+    val previousTarget = store.loadFirebaseTarget()
+    val nextTarget = FirebaseTargetConfig(customProjectId.trim(), customApiKey.trim())
+    if (nextTarget.projectId.isNotBlank() || nextTarget.apiKey.isNotBlank()) {
+      rest.configureTarget(nextTarget.projectId, nextTarget.apiKey)
+    } else {
+      rest.configureTarget("", "")
+    }
+    return try {
+      val session = rest.signInWithPassword(email, password)
+      store.saveFirebaseTarget(
+        if (nextTarget.projectId.isNotBlank() && nextTarget.apiKey.isNotBlank()) nextTarget else FirebaseTargetConfig(),
+      )
+      cachedSession = session
+      store.saveSession(session)
+      session
+    } catch (e: Exception) {
+      runCatching { rest.configureTarget(previousTarget.projectId, previousTarget.apiKey) }
+      throw e
+    }
   }
 
   suspend fun logout() {

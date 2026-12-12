@@ -1,5 +1,6 @@
 package com.okwin.gateway
 
+import com.okwin.gateway.data.GatewayRestClient
 import com.okwin.gateway.model.OrderStatus
 import com.okwin.gateway.service.UpiAlertParser
 import org.junit.Assert.*
@@ -57,5 +58,17 @@ class GatewayParserTest {
     assertFalse(OrderStatus.fromRaw("Success").isActive)
     assertEquals(OrderStatus.CANCELLED, OrderStatus.fromRaw("canceled"))
     assertEquals(OrderStatus.FAILED, OrderStatus.fromRaw("rejected"))
+  }
+
+  @Test
+  fun validatesCustomFirebaseProjectIdAndApiKey() {
+    assertTrue(GatewayRestClient.isValidFirebaseProjectId("okwin-gateway-2026"))
+    assertTrue(GatewayRestClient.isValidFirebaseProjectId("my-pay-app"))
+    assertFalse(GatewayRestClient.isValidFirebaseProjectId("MyBad_Project/123"))
+    assertFalse(GatewayRestClient.isValidFirebaseProjectId("abc"))
+
+    assertTrue(GatewayRestClient.isValidFirebaseApiKey("AIzaSyDsadmAd-gcIhz8ELdkTgW21znNvf9LG3c"))
+    assertFalse(GatewayRestClient.isValidFirebaseApiKey("short"))
+    assertFalse(GatewayRestClient.isValidFirebaseApiKey("AIza?bad=query"))
   }
 }

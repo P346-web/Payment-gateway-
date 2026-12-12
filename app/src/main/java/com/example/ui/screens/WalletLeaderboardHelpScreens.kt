@@ -69,7 +69,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.TournamentRepository
 import com.example.model.BannerItem
 import com.example.model.LeaderboardEntry
@@ -78,6 +77,7 @@ import com.example.model.PaymentOrderStatus
 import com.example.model.SocialLinks
 import com.example.model.TransactionItem
 import com.example.model.UserProfile
+import com.example.ui.components.AppNetworkImage
 import com.example.ui.components.AvatarView
 import com.example.ui.components.RankTierBadge
 import com.example.ui.components.VerifiedBlueTick
@@ -703,10 +703,11 @@ fun HelpScreen(
           shape = RoundedCornerShape(14.dp),
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
         ) {
-          AsyncImage(
-            model = banner.url,
+          AppNetworkImage(
+            url = banner.url,
             contentDescription = "Promotion Banner",
             contentScale = ContentScale.Crop,
+            allowTapRetry = banner.link.isBlank(),
             modifier = Modifier.fillMaxSize(),
           )
         }

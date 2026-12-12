@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -38,12 +39,19 @@ class FirestoreRestClient(private val context: Context) {
   private val projectId: String = context.getString(R.string.firebase_project_id)
   private val imgbbKey: String = context.getString(R.string.imgbb_api_key)
 
+  private val dispatcher =
+    Dispatcher().apply {
+      maxRequests = 40
+      maxRequestsPerHost = 20
+    }
+
   private val client =
     OkHttpClient.Builder()
-      .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
-      .connectTimeout(15, TimeUnit.SECONDS)
-      .readTimeout(20, TimeUnit.SECONDS)
-      .writeTimeout(20, TimeUnit.SECONDS)
+      .dispatcher(dispatcher)
+      .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
+      .connectTimeout(10, TimeUnit.SECONDS)
+      .readTimeout(15, TimeUnit.SECONDS)
+      .writeTimeout(15, TimeUnit.SECONDS)
       .retryOnConnectionFailure(true)
       .build()
   private val jsonMediaType = "application/json; charset=utf-8".toMediaType()

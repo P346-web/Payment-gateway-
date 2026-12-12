@@ -40,11 +40,33 @@ data class StorePurchaseResult(
   val updatedUser: UserProfile,
 )
 
+data class FetchedAppConfig(
+  val settings: AppSettings,
+  val socials: SocialLinks,
+  val liveCount: Int,
+  val appStatus: AppStatusConfig,
+)
+
+data class WalletBundleResult(
+  val transactions: List<TransactionItem>,
+  val paymentOrders: List<PaymentOrder>,
+  val notifications: List<NotificationItem>,
+  val unreadCount: Int,
+)
+
 class TournamentRepository(
   private val rest: FirestoreRestClient,
   private val sessionStore: SessionStore,
 ) {
   private var cachedSession: AuthSession? = null
+
+  suspend fun loadBootstrapState(): StoredBootstrapState = sessionStore.loadBootstrapState()
+
+  fun seedSession(session: AuthSession) {
+    cachedSession = session
+  }
+
+  suspend fun ensureValidSession(): AuthSession? = ensureFreshSession()
 
   suspend fun restoreSession(): AuthSession? {
     val stored = sessionStore.loadSession() ?: return null
@@ -184,25 +206,60 @@ class TournamentRepository(
     }
   }
 
-  suspend fun fetchAppConfig(): Triple<AppSettings, SocialLinks, Int> = coroutineScope {
-    val token = ensureFreshSession()?.idToken
-    val themeDeferred = async { runCatching { rest.getDocument("settings/theme", token) }.getOrNull() }
-    val genDeferred = async { runCatching { rest.getDocument("settings/general", token) }.getOrNull() }
-    val widDeferred = async { runCatching { rest.getDocument("settings/withdrawLimits", token) }.getOrNull() }
-    val socDeferred = async { runCatching { rest.getDocument("settings/socials", token) }.getOrNull() }
-    val refDeferred = async { runCatching { rest.getDocument("settings/referral", token) }.getOrNull() }
-    val priceDeferred = async { runCatching { rest.getDocument("settings/pricing", token) }.getOrNull() }
-    val liveDeferred = async { runCatching { rest.getDocument("settings/liveStats", token) }.getOrNull() }
-    val gatewayDeferred = async { runCatching { rest.getDocument("settings/paymentGateway", token) }.getOrNull() }
+  suspend fun fetchAppConfig(): Triple<AppSettings, SocialLinks, Int> {
+    val full = fetchAppConfigFull()
+    return Triple(full.settings, full.socials, full.liveCount)
+  }
 
-    val themeDoc = themeDeferred.await()
-    val genDoc = genDeferred.await()
-    val widDoc = widDeferred.await()
-    val socDoc = socDeferred.await()
-    val refDoc = refDeferred.await()
-    val priceDoc = priceDeferred.await()
-    val liveDoc = liveDeferred.await()
-    val gatewayDoc = gatewayDeferred.await()
+  suspend fun fetchAppConfigFull(): FetchedAppConfig = coroutineScope {
+    val token = ensureFreshSession()?.idToken
+    val batchedDocs =
+      runCatching { rest.listCollection("settings", token, pageSize = 30) }
+        .getOrNull()
+        ?.takeIf { it.isNotEmpty() }
+        ?.associateBy { it.id }
+
+    val themeDoc: FirestoreDoc?
+    val genDoc: FirestoreDoc?
+    val widDoc: FirestoreDoc?
+    val socDoc: FirestoreDoc?
+    val refDoc: FirestoreDoc?
+    val priceDoc: FirestoreDoc?
+    val liveDoc: FirestoreDoc?
+    val gatewayDoc: FirestoreDoc?
+    val statusDoc: FirestoreDoc?
+
+    if (batchedDocs != null) {
+      themeDoc = batchedDocs["theme"]
+      genDoc = batchedDocs["general"]
+      widDoc = batchedDocs["withdrawLimits"]
+      socDoc = batchedDocs["socials"]
+      refDoc = batchedDocs["referral"]
+      priceDoc = batchedDocs["pricing"]
+      liveDoc = batchedDocs["liveStats"]
+      gatewayDoc = batchedDocs["paymentGateway"]
+      statusDoc = batchedDocs["appStatus"]
+    } else {
+      val themeDeferred = async { runCatching { rest.getDocument("settings/theme", token) }.getOrNull() }
+      val genDeferred = async { runCatching { rest.getDocument("settings/general", token) }.getOrNull() }
+      val widDeferred = async { runCatching { rest.getDocument("settings/withdrawLimits", token) }.getOrNull() }
+      val socDeferred = async { runCatching { rest.getDocument("settings/socials", token) }.getOrNull() }
+      val refDeferred = async { runCatching { rest.getDocument("settings/referral", token) }.getOrNull() }
+      val priceDeferred = async { runCatching { rest.getDocument("settings/pricing", token) }.getOrNull() }
+      val liveDeferred = async { runCatching { rest.getDocument("settings/liveStats", token) }.getOrNull() }
+      val gatewayDeferred = async { runCatching { rest.getDocument("settings/paymentGateway", token) }.getOrNull() }
+      val statusDeferred = async { runCatching { rest.getDocument("settings/appStatus", token) }.getOrNull() }
+
+      themeDoc = themeDeferred.await()
+      genDoc = genDeferred.await()
+      widDoc = widDeferred.await()
+      socDoc = socDeferred.await()
+      refDoc = refDeferred.await()
+      priceDoc = priceDeferred.await()
+      liveDoc = liveDeferred.await()
+      gatewayDoc = gatewayDeferred.await()
+      statusDoc = statusDeferred.await()
+    }
 
     val themePreset =
       when (themeDoc?.data?.str("activeTheme")?.lowercase(Locale.US)) {
@@ -262,8 +319,26 @@ class TournamentRepository(
         youtube = socDoc?.data?.str("youtube").orEmpty(),
       )
 
+    val appStatus =
+      if (statusDoc != null) {
+        AppStatusConfig(
+          status = statusDoc.data.str("status").ifBlank { "open" },
+          message = statusDoc.data.str("message"),
+          start = statusDoc.data.str("start"),
+          end = statusDoc.data.str("end"),
+        )
+      } else {
+        AppStatusConfig()
+      }
+
     val liveCount = liveDoc?.data?.int("activeCount", 0) ?: 0
-    Triple(settings, socials, liveCount)
+    runCatching { sessionStore.saveConfigCache(settings, socials) }
+    FetchedAppConfig(
+      settings = settings,
+      socials = socials,
+      liveCount = liveCount,
+      appStatus = appStatus,
+    )
   }
 
   suspend fun fetchAppStatus(): AppStatusConfig {
@@ -299,12 +374,14 @@ class TournamentRepository(
         profile = profile.copy(currentMonthWinnings = 0.0, lastRankMonth = currentMonth)
       }
     }
+    runCatching { sessionStore.saveUserCache(profile) }
     return profile
   }
 
   suspend fun fetchHomeData(): Triple<List<BannerItem>, List<GameCategory>, List<Tournament>> =
     coroutineScope {
-      val token = requireSession().idToken
+      val session = requireSession()
+      val token = session.idToken
       val bannersDeferred = async {
         runCatching { rest.listCollection("admin_banners", token) }
           .getOrDefault(emptyList())
@@ -320,7 +397,11 @@ class TournamentRepository(
           .getOrDefault(emptyList())
           .map { parseTournament(it) }
       }
-      Triple(bannersDeferred.await(), gamesDeferred.await(), tournamentsDeferred.await())
+      val banners = bannersDeferred.await()
+      val games = gamesDeferred.await()
+      val tournaments = tournamentsDeferred.await()
+      runCatching { sessionStore.saveHomeCache(session.uid, banners, games, tournaments) }
+      Triple(banners, games, tournaments)
     }
 
   suspend fun joinTournament(
@@ -692,7 +773,7 @@ class TournamentRepository(
     }
   }
 
-  suspend fun fetchPaymentOrders(): List<PaymentOrder> {
+  suspend fun fetchPaymentOrders(): List<PaymentOrder> = coroutineScope {
     val session = requireSession()
     val docs =
       runCatching {
@@ -704,32 +785,41 @@ class TournamentRepository(
         )
       }.getOrDefault(emptyList())
     val now = System.currentTimeMillis()
-    return docs
-      .map { d ->
-        val order = parsePaymentOrder(d)
-        if (!order.status.isTerminal && order.expiresAtMillis in 1L..now) {
-          runCatching {
-            rest.patchDocument(
-              "payment_orders/${order.orderId}",
-              mapOf(
-                "status" to PaymentOrderStatus.FAILED.label,
-                "failureReason" to "Payment window expired — no payment detected",
-                "updatedAt" to FirestoreRestClient.nowTimestamp(),
-              ),
-              listOf("status", "failureReason", "updatedAt"),
-              session.idToken,
+    val expiredIds = mutableListOf<String>()
+    val orders =
+      docs
+        .map { d ->
+          val order = parsePaymentOrder(d)
+          if (!order.status.isTerminal && order.expiresAtMillis in 1L..now) {
+            expiredIds.add(order.orderId)
+            order.copy(
+              status = PaymentOrderStatus.FAILED,
+              failureReason = "Payment window expired — no payment detected",
+              updatedAtMillis = now,
             )
+          } else {
+            order
           }
-          order.copy(
-            status = PaymentOrderStatus.FAILED,
-            failureReason = "Payment window expired — no payment detected",
-            updatedAtMillis = now,
+        }
+        .sortedByDescending { it.createdAtMillis }
+
+    expiredIds.forEach { expiredOrderId ->
+      async {
+        runCatching {
+          rest.patchDocument(
+            "payment_orders/$expiredOrderId",
+            mapOf(
+              "status" to PaymentOrderStatus.FAILED.label,
+              "failureReason" to "Payment window expired — no payment detected",
+              "updatedAt" to FirestoreRestClient.nowTimestamp(),
+            ),
+            listOf("status", "failureReason", "updatedAt"),
+            session.idToken,
           )
-        } else {
-          order
         }
       }
-      .sortedByDescending { it.createdAtMillis }
+    }
+    orders
   }
 
   suspend fun createPaymentOrder(
@@ -1440,25 +1530,28 @@ class TournamentRepository(
         limit = 10,
         idToken = session.idToken,
       )
-    return docs.mapIndexed { idx, d ->
-      val profile = parseUserProfile(d)
-      val vip = isVipActive(profile)
-      val crown = ownsItem(profile, "gold_crown")
-      val tick = ownsItem(profile, "blue_tick")
-      val lvl = (profile.claimedLevels.size * 10) / 10 + 1
-      LeaderboardEntry(
-        rankPosition = idx + 1,
-        uid = profile.uid,
-        ffName = profile.ffName.ifBlank { "Player" },
-        avatar = profile.avatar,
-        winnings = profile.wallets.winning,
-        currentMonthWinnings = profile.currentMonthWinnings,
-        isVip = vip,
-        hasCrown = crown,
-        hasTick = tick,
-        level = lvl,
-      )
-    }
+    val entries =
+      docs.mapIndexed { idx, d ->
+        val profile = parseUserProfile(d)
+        val vip = isVipActive(profile)
+        val crown = ownsItem(profile, "gold_crown")
+        val tick = ownsItem(profile, "blue_tick")
+        val lvl = (profile.claimedLevels.size * 10) / 10 + 1
+        LeaderboardEntry(
+          rankPosition = idx + 1,
+          uid = profile.uid,
+          ffName = profile.ffName.ifBlank { "Player" },
+          avatar = profile.avatar,
+          winnings = profile.wallets.winning,
+          currentMonthWinnings = profile.currentMonthWinnings,
+          isVip = vip,
+          hasCrown = crown,
+          hasTick = tick,
+          level = lvl,
+        )
+      }
+    runCatching { sessionStore.saveLeaderboardCache(session.uid, entries) }
+    return entries
   }
 
   suspend fun fetchReferrals(): List<ReferralItem> {
@@ -1479,6 +1572,50 @@ class TournamentRepository(
       .sortedByDescending { it.timestampMillis }
   }
 
+  suspend fun fetchWalletBundle(
+    user: UserProfile?,
+    referralBonus: Int,
+  ): WalletBundleResult = coroutineScope {
+    val txJob = async { fetchTransactions(referralBonus) }
+    val ordJob = async { runCatching { fetchPaymentOrders() }.getOrDefault(emptyList()) }
+    val notifDocsJob =
+      async {
+        if (user == null || !user.notifOn) {
+          emptyList()
+        } else {
+          val session = requireSession()
+          runCatching {
+            rest.runQuery(
+              collectionId = "notifications",
+              orderByField = "createdAt",
+              descending = true,
+              limit = 20,
+              idToken = session.idToken,
+            )
+          }.getOrDefault(emptyList())
+        }
+      }
+    val lastViewJob = async { sessionStore.getLastNotifView() }
+
+    val txns = txJob.await()
+    val orders = ordJob.await()
+    val notifDocs = notifDocsJob.await()
+    val lastView = lastViewJob.await()
+    val (notifs, unread) =
+      if (user != null) {
+        buildNotificationsFromDocs(user, txns, notifDocs, lastView)
+      } else {
+        emptyList<NotificationItem>() to 0
+      }
+
+    WalletBundleResult(
+      transactions = txns,
+      paymentOrders = orders,
+      notifications = notifs,
+      unreadCount = unread,
+    )
+  }
+
   suspend fun fetchNotifications(
     user: UserProfile,
     txns: List<TransactionItem>,
@@ -1496,6 +1633,17 @@ class TournamentRepository(
           idToken = session.idToken,
         )
       }.getOrDefault(emptyList())
+    val lastView = sessionStore.getLastNotifView()
+    return buildNotificationsFromDocs(user, txns, docs, lastView)
+  }
+
+  private fun buildNotificationsFromDocs(
+    user: UserProfile,
+    txns: List<TransactionItem>,
+    docs: List<FirestoreDoc>,
+    lastView: Long,
+  ): Pair<List<NotificationItem>, Int> {
+    if (!user.notifOn) return emptyList<NotificationItem>() to 0
 
     val list = mutableListOf<NotificationItem>()
     val myName = user.ffName.lowercase(Locale.US)
@@ -1564,7 +1712,6 @@ class TournamentRepository(
     }
 
     val sorted = list.sortedByDescending { it.timestampMillis }
-    val lastView = sessionStore.getLastNotifView()
     val unread = sorted.count { it.timestampMillis > lastView }
     return sorted to unread
   }

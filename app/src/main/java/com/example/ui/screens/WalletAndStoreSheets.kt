@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Paragliding
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -68,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -84,16 +86,18 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
 import com.example.data.TournamentRepository
 import com.example.model.AirdropOffer
 import com.example.model.AppSettings
 import com.example.model.PaymentOrder
 import com.example.model.PaymentOrderStatus
 import com.example.model.UserProfile
+import com.example.ui.components.AppNetworkImage
 import com.example.ui.components.FloatingToastBanner
+import com.example.ui.components.ProvideSafeTextToolbar
 import com.example.ui.components.copyTextToClipboard
 import com.example.ui.components.openExternalUrl
+import com.example.ui.components.rememberClearInputOverlays
 import com.example.ui.theme.BrandGold
 import com.example.ui.theme.DeepNavy
 import com.example.ui.theme.ErrorRed
@@ -121,14 +125,7 @@ fun DepositBottomSheet(
   onDismiss: () -> Unit,
 ) {
   val context = LocalContext.current
-  val focusManager = LocalFocusManager.current
-  val keyboardController = LocalSoftwareKeyboardController.current
-  val textToolbar = LocalTextToolbar.current
-  val clearInputOverlays = {
-    if (textToolbar.status == TextToolbarStatus.Shown) textToolbar.hide()
-    focusManager.clearFocus(force = true)
-    keyboardController?.hide()
-  }
+  var clearInputOverlays by remember { mutableStateOf({}) }
   val safeDismiss = {
     clearInputOverlays()
     if (activeOrder?.status?.isTerminal == true) {
@@ -155,7 +152,10 @@ fun DepositBottomSheet(
     onDismissRequest = safeDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
-    Box(modifier = Modifier.fillMaxWidth()) {
+    ProvideSafeTextToolbar {
+      val innerClear = rememberClearInputOverlays()
+      LaunchedEffect(innerClear) { clearInputOverlays = innerClear }
+      Box(modifier = Modifier.fillMaxWidth()) {
       Column(
         modifier =
           Modifier.fillMaxWidth()
@@ -519,13 +519,16 @@ fun DepositBottomSheet(
                 if (upiUri.isNotBlank()) {
                   val qrUrl =
                     "https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${Uri.encode(upiUri)}"
-                  AsyncImage(
-                    model = qrUrl,
+                  AppNetworkImage(
+                    url = qrUrl,
                     contentDescription = "UPI QR Code",
+                    contentScale = ContentScale.Fit,
+                    fallbackIcon = Icons.Filled.QrCode2,
+                    allowTapRetry = true,
+                    backgroundColor = Color.White,
                     modifier =
                       Modifier.size(172.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White),
+                        .clip(RoundedCornerShape(12.dp)),
                   )
                   Spacer(modifier = Modifier.height(8.dp))
                   if (activeOrder.upiId.isNotBlank()) {
@@ -745,6 +748,7 @@ fun DepositBottomSheet(
         toast = toast,
         modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
       )
+      }
     }
   }
 
@@ -798,14 +802,7 @@ fun WithdrawBottomSheet(
   onSubmitWithdraw: (amount: String, upiId: String, accountName: String, onDone: () -> Unit) -> Unit,
   onDismiss: () -> Unit,
 ) {
-  val focusManager = LocalFocusManager.current
-  val keyboardController = LocalSoftwareKeyboardController.current
-  val textToolbar = LocalTextToolbar.current
-  val clearInputOverlays = {
-    if (textToolbar.status == TextToolbarStatus.Shown) textToolbar.hide()
-    focusManager.clearFocus(force = true)
-    keyboardController?.hide()
-  }
+  var clearInputOverlays by remember { mutableStateOf({}) }
   val safeDismiss = {
     clearInputOverlays()
     onDismiss()
@@ -821,7 +818,10 @@ fun WithdrawBottomSheet(
     onDismissRequest = safeDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
   ) {
-    Box(modifier = Modifier.fillMaxWidth()) {
+    ProvideSafeTextToolbar {
+      val innerClear = rememberClearInputOverlays()
+      LaunchedEffect(innerClear) { clearInputOverlays = innerClear }
+      Box(modifier = Modifier.fillMaxWidth()) {
       Column(
         modifier =
           Modifier.fillMaxWidth()
@@ -920,6 +920,7 @@ fun WithdrawBottomSheet(
         toast = toast,
         modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
       )
+      }
     }
   }
 }
@@ -1360,14 +1361,7 @@ fun AirdropDialog(
       if (uri != null) screenshotUri = uri
     }
 
-  val focusManager = LocalFocusManager.current
-  val keyboardController = LocalSoftwareKeyboardController.current
-  val textToolbar = LocalTextToolbar.current
-  val clearInputOverlays = {
-    if (textToolbar.status == TextToolbarStatus.Shown) textToolbar.hide()
-    focusManager.clearFocus(force = true)
-    keyboardController?.hide()
-  }
+  var clearInputOverlays by remember { mutableStateOf({}) }
   val safeDismiss = {
     clearInputOverlays()
     onDismiss()
@@ -1383,7 +1377,10 @@ fun AirdropDialog(
     onDismissRequest = safeDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
-    Box(modifier = Modifier.fillMaxWidth(0.9f)) {
+    ProvideSafeTextToolbar {
+      val innerClear = rememberClearInputOverlays()
+      LaunchedEffect(innerClear) { clearInputOverlays = innerClear }
+      Box(modifier = Modifier.fillMaxWidth(0.9f)) {
       Card(
         shape = RoundedCornerShape(20.dp),
         border = BorderStroke(2.dp, Color(0xFFFFAA00)),
@@ -1457,10 +1454,14 @@ fun AirdropDialog(
                 val qrUrl =
                   "https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${Uri.encode(upiUri)}"
                 Spacer(modifier = Modifier.height(8.dp))
-                AsyncImage(
-                  model = qrUrl,
+                AppNetworkImage(
+                  url = qrUrl,
                   contentDescription = "Airdrop UPI QR",
-                  modifier = Modifier.size(120.dp),
+                  contentScale = ContentScale.Fit,
+                  fallbackIcon = Icons.Filled.QrCode2,
+                  allowTapRetry = true,
+                  backgroundColor = Color.White,
+                  modifier = Modifier.size(120.dp).clip(RoundedCornerShape(10.dp)),
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
@@ -1534,6 +1535,7 @@ fun AirdropDialog(
       toast = toast,
       modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
     )
+      }
     }
   }
 }

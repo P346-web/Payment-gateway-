@@ -48,3 +48,27 @@ Jab user QR scan karke ya UPI app se `Merchant@nyes` par payment karega:
   - JSON Body: `{ "title": "{notif_title}", "note": "{notif_text}" }`
   - Server automatically text me se `OKW...` Order ID, `₹` amount aur 12-digit UTR nikal kar user ka Deposit Wallet credit kar dega!
 - **Option 2 (One-Click Merchant Verification)**: Player app ya checkout page par 12-digit UTR daalta hai -> `/admin` console me **Verify Paid** par 1 click karte hi wallet turant credit hota hai aur player ke phone par green **Payment Successful** screen aa jaati hai.
+
+---
+
+## Step 5: Naye Firebase Project Me Keval Payment Gateway Deploy Kaise Karein
+
+Agar aapko **ek bilkul naye Firebase project** me **keval Payment Gateway** deploy karna hai (User app se alag):
+
+1. **Naya Firebase Project Banayein**:
+   - [Firebase Console](https://console.firebase.google.com/) -> **Create a project** (jaise `okwin-pay-gateway`).
+   - **Build -> Authentication -> Get started -> Email/Password** enable karein aur apna Merchant email/password user banayein (uski **User UID** copy kar lein).
+   - **Build -> Firestore Database -> Create database** enable karein.
+   - Firestore me `gateway_merchants` collection ke andar apni **User UID** naam ka ek document banayein (`{ active: true }`) taaki sirf aapka merchant account gateway verify/cancel kar sake.
+2. **Firestore Rules, Indexes & Gateway Server Deploy Karein** (is folder ke andar se):
+   ```bash
+   cd payment-gateway-server
+   firebase login
+   firebase use --add   # apna naya project select karein
+   firebase deploy --only firestore
+   ```
+   - Backend (`/admin`, `/pay/:orderId`, `/api/webhooks/upi-alert`) ko **Firebase App Hosting** (`apphosting.yaml` included hai — Root Directory: `payment-gateway-server`) ya **Cloud Run / Render** par deploy karein, aur naye project ka Service Account JSON set karein.
+3. **Okwin Gateway Android App (`Okwin-Payment-Gateway-APK`) Ko Naye Project Se Connect Karein**:
+   - Firebase Console -> **Project Settings -> General -> Your apps** se naye project ka **Project ID** aur **Web API Key** copy karein.
+   - Phone me **Okwin Gateway** APK kholein -> Login screen par **"Use New Firebase Project"** switch ON karein -> **New Firebase Project ID** aur **Firebase Web API Key** daal kar apne merchant email/password se sign in karein (APK dubara build karne ki zaroorat nahi!).
+

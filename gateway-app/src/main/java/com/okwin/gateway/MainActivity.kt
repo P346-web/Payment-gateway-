@@ -78,7 +78,9 @@ class MainActivity : ComponentActivity() {
     enableEdgeToEdge()
     setContent {
       OkwinGatewayTheme {
-        GatewayAppRoot()
+        com.okwin.gateway.ui.ProvideSafeTextToolbar {
+          GatewayAppRoot()
+        }
       }
     }
   }
@@ -134,6 +136,8 @@ fun GatewayAppRoot(viewModel: GatewayViewModel = viewModel()) {
       }
       uiState.session == null -> {
         GatewayAuthScreen(
+          defaultProjectId = uiState.defaultProjectId,
+          initialTarget = uiState.firebaseTarget,
           isBusy = uiState.isBusy,
           onLogin = viewModel::login,
         )
@@ -153,11 +157,20 @@ fun GatewayAppRoot(viewModel: GatewayViewModel = viewModel()) {
                     modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)),
                   )
                   Spacer(modifier = Modifier.width(10.dp))
-                  Text(
-                    text = "Okwin Gateway",
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 17.sp,
-                  )
+                  androidx.compose.foundation.layout.Column {
+                    Text(
+                      text = "Okwin Gateway",
+                      fontWeight = FontWeight.ExtraBold,
+                      fontSize = 16.sp,
+                    )
+                    if (uiState.activeProjectId.isNotBlank()) {
+                      Text(
+                        text = "Firebase: ${uiState.activeProjectId}",
+                        fontSize = 11.sp,
+                        color = GatewayGreen,
+                      )
+                    }
+                  }
                 }
               },
               actions = {
@@ -216,6 +229,7 @@ fun GatewayAppRoot(viewModel: GatewayViewModel = viewModel()) {
               GatewayTab.SETUP ->
                 GatewaySetupScreen(
                   merchantEmail = uiState.session?.email.orEmpty(),
+                  activeProjectId = uiState.activeProjectId,
                   settings = uiState.settings,
                   prefs = uiState.prefs,
                   isBusy = uiState.isBusy,

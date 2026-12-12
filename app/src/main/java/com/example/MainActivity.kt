@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Paragliding
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.HeadsetMic
@@ -94,7 +93,9 @@ import coil.compose.AsyncImage
 import com.example.data.TournamentRepository
 import com.example.model.AirdropOffer
 import com.example.ui.components.FloatingToastBanner
+import com.example.ui.components.ProvideSafeTextToolbar
 import com.example.ui.components.openWhatsAppSupport
+import com.example.ui.components.resolveImageModel
 import com.example.ui.screens.AirdropDialog
 import com.example.ui.screens.AppScheduleLockOverlay
 import com.example.ui.screens.AuthScreen
@@ -160,7 +161,8 @@ class MainActivity : ComponentActivity() {
       }
 
       MyApplicationTheme(themePreset = uiState.settings.themePreset) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        ProvideSafeTextToolbar {
+          Box(modifier = Modifier.fillMaxSize()) {
           when (uiState.authStage) {
             AuthStage.CHECKING -> SplashLoadingScreen(appName = uiState.settings.appName, logoUrl = uiState.settings.logoUrl)
             AuthStage.UNAUTHENTICATED -> {
@@ -191,6 +193,7 @@ class MainActivity : ComponentActivity() {
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = 16.dp, vertical = 84.dp),
           )
+          }
         }
       }
     }
@@ -208,7 +211,7 @@ private fun SplashLoadingScreen(appName: String, logoUrl: String) {
   ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
       AsyncImage(
-        model = logoUrl.ifBlank { R.drawable.web_logo },
+        model = resolveImageModel(logoUrl) ?: R.drawable.web_logo,
         placeholder = painterResource(R.drawable.web_logo),
         error = painterResource(R.drawable.web_logo),
         contentDescription = appName,
@@ -311,7 +314,7 @@ private fun AuthenticatedAppContent(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               AsyncImage(
-                model = uiState.settings.logoUrl.ifBlank { R.drawable.web_logo },
+                model = resolveImageModel(uiState.settings.logoUrl) ?: R.drawable.web_logo,
                 placeholder = painterResource(R.drawable.web_logo),
                 error = painterResource(R.drawable.web_logo),
                 contentDescription = uiState.settings.appName,
@@ -321,24 +324,6 @@ private fun AuthenticatedAppContent(
             }
           },
           actions = {
-            IconButton(
-              onClick = { viewModel.refreshCurrentView(showBanner = true) },
-              enabled = !uiState.isRefreshing,
-              modifier = Modifier.testTag("top_refresh_button"),
-            ) {
-              if (uiState.isRefreshing) {
-                CircularProgressIndicator(
-                  strokeWidth = 2.dp,
-                  modifier = Modifier.size(18.dp),
-                )
-              } else {
-                Icon(
-                  imageVector = Icons.Filled.Refresh,
-                  contentDescription = "Refresh",
-                )
-              }
-            }
-
             IconButton(
               onClick = {
                 viewModel.markNotificationsOpened()

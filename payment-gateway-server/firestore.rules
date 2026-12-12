@@ -1,0 +1,90 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isMerchant() {
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        exists(/databases/$(database)/documents/gateway_merchants/$(request.auth.uid)) ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'merchant']
+        )
+      );
+    }
+
+    match /gateway_merchants/{uid} {
+      allow read: if isOwner(uid) || isMerchant();
+      allow write: if isMerchant();
+    }
+
+    match /settings/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isMerchant();
+    }
+
+    match /payment_orders/{orderId} {
+      allow read: if isMerchant() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isMerchant() || (
+        isSignedIn() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.credited == false &&
+        request.resource.data.status == 'Created'
+      );
+      allow update: if isMerchant() || (
+        isSignedIn() &&
+        resource.data.userId == request.auth.uid &&
+        resource.data.credited == false &&
+        request.resource.data.credited == false &&
+        request.resource.data.status in ['Verifying', 'Cancelled']
+      );
+      allow delete: if isMerchant();
+    }
+
+    match /utr_locks/{utr} {
+      allow read, write: if isMerchant();
+    }
+
+    match /gateway_alert_logs/{logId} {
+      allow read, write: if isMerchant();
+    }
+
+    match /deposits/{depositId} {
+      allow read: if isMerchant() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isMerchant() || (
+        isSignedIn() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.status == 'Pending'
+      );
+      allow update, delete: if isMerchant();
+    }
+
+    match /transactions/{txnId} {
+      allow read: if isMerchant() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow write: if isMerchant();
+    }
+
+    match /notifications/{notifId} {
+      allow read: if isMerchant() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create, delete: if isMerchant();
+      allow update: if isMerchant() || (
+        isSignedIn() &&
+        resource.data.userId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+      );
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isMerchant();
+      allow write: if isMerchant();
+    }
+  }
+}

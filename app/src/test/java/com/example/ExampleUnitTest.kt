@@ -5,6 +5,8 @@ import com.example.data.TournamentRepository
 import com.example.model.PaymentGatewayConfig
 import com.example.model.PaymentOrderStatus
 import com.example.model.UserProfile
+import com.example.ui.components.isImageUrlOrDataUri
+import com.example.ui.components.resolveImageModel
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -71,5 +73,25 @@ class ExampleUnitTest {
     assertEquals("412345678901", TournamentRepository.normalizeUtr(" 4123 4567 8901 "))
     assertFalse(TournamentRepository.isValidUtr("12345"))
     assertFalse(TournamentRepository.isValidUtr("41234567890A"))
+  }
+
+  @Test
+  fun imageUrlNormalizationHandlesCommonAdminFormats() {
+    assertNull(resolveImageModel("   "))
+    assertEquals(
+      "https://i.ibb.co/PGcLFL1n/1000266360.png",
+      resolveImageModel("  https://i.ibb.co/PGcLFL1n/1000266360.png  "),
+    )
+    assertEquals(
+      "https://cdn.example.com/banner.jpg",
+      resolveImageModel("//cdn.example.com/banner.jpg"),
+    )
+    assertEquals(
+      "https://drive.google.com/uc?export=view&id=1AbCdEfGhIjK",
+      resolveImageModel("https://drive.google.com/file/d/1AbCdEfGhIjK/view?usp=sharing"),
+    )
+    assertTrue(isImageUrlOrDataUri("https://example.com/a.png"))
+    assertTrue(isImageUrlOrDataUri("data:image/png;base64,AAAA"))
+    assertFalse(isImageUrlOrDataUri("👦"))
   }
 }

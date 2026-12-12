@@ -7,6 +7,7 @@ import com.okwin.gateway.data.GatewayRepository
 import com.okwin.gateway.data.GatewayRestClient
 import com.okwin.gateway.data.GatewaySessionStore
 import com.okwin.gateway.model.AuthSession
+import com.okwin.gateway.model.FirebaseTargetConfig
 import com.okwin.gateway.model.GatewayOrder
 import com.okwin.gateway.model.GatewayPreferences
 import com.okwin.gateway.model.GatewaySettings
@@ -31,6 +32,9 @@ data class GatewayToast(
 data class GatewayUiState(
   val isBootstrapping: Boolean = true,
   val session: AuthSession? = null,
+  val firebaseTarget: FirebaseTargetConfig = FirebaseTargetConfig(),
+  val activeProjectId: String = "",
+  val defaultProjectId: String = "",
   val currentTab: GatewayTab = GatewayTab.ORDERS,
   val orders: List<GatewayOrder> = emptyList(),
   val alertLogs: List<UpiAlertLog> = emptyList(),
@@ -86,12 +90,16 @@ class GatewayViewModel(application: Application) : AndroidViewModel(application)
 
   private fun bootstrap() {
     viewModelScope.launch {
+      val target = repository.loadFirebaseTarget()
       val prefs = repository.loadPreferences()
       val session = runCatching { repository.restoreSession() }.getOrNull()
       _uiState.update {
         it.copy(
           isBootstrapping = false,
           session = session,
+          firebaseTarget = target,
+          activeProjectId = repository.activeProjectId(),
+          defaultProjectId = repository.defaultProjectId(),
           prefs = prefs,
         )
       }
@@ -102,18 +110,38 @@ class GatewayViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
-  fun login(email: String, password: String) {
+  fun login(
+    email: String,
+    password: String,
+    useCustomProject: Boolean = false,
+    customProjectId: String = "",
+    customApiKey: String = "",
+  ) {
     val cleanEmail = email.trim()
     if (cleanEmail.isBlank() || password.isBlank()) {
       showToast("Enter your Merchant Firebase email & password.", isError = true)
       return
     }
+    val projectArg = if (useCustomProject) customProjectId.trim() else ""
+    val keyArg = if (useCustomProject) customApiKey.trim() else ""
+    if (useCustomProject && (projectArg.isBlank() || keyArg.isBlank())) {
+      showToast("Enter both Firebase Project ID and Web API Key.", isError = true)
+      return
+    }
     viewModelScope.launch {
       _uiState.update { it.copy(isBusy = true) }
       try {
-        val session = repository.login(cleanEmail, password)
-        _uiState.update { it.copy(session = session) }
-        showToast("Connected to Okwin eSports Gateway")
+        val session = repository.login(cleanEmail, password, projectArg, keyArg)
+        val savedTarget = repository.loadFirebaseTarget()
+        val activeProject = repository.activeProjectId()
+        _uiState.update {
+          it.copy(
+            session = session,
+            firebaseTarget = savedTarget,
+            activeProjectId = activeProject,
+          )
+        }
+        showToast("Connected to $activeProject Gateway")
         refreshDashboard(silent = true)
         startAutoSyncLoop()
       } catch (e: Exception) {
@@ -131,6 +159,10 @@ class GatewayViewModel(application: Application) : AndroidViewModel(application)
       _uiState.update {
         GatewayUiState(
           isBootstrapping = false,
+          firebaseTarget = it.firebaseTarget,
+          activeProjectId = it.activeProjectId,
+          defaultProjectId = it.defaultProjectId,
+          prefs = it.prefs,
           listenerPermissionGranted = it.listenerPermissionGranted,
           listenerServiceConnected = it.listenerServiceConnected,
         )

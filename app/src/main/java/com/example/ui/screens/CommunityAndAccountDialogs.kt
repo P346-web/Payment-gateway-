@@ -99,8 +99,10 @@ import com.example.model.ReferralItem
 import com.example.model.Tournament
 import com.example.model.UserProfile
 import com.example.ui.components.FloatingToastBanner
+import com.example.ui.components.ProvideSafeTextToolbar
 import com.example.ui.components.copyTextToClipboard
 import com.example.ui.components.openExternalUrl
+import com.example.ui.components.rememberClearInputOverlays
 import com.example.ui.components.openWhatsAppSupport
 import com.example.ui.components.shareAppText
 import com.example.ui.theme.ErrorRed
@@ -270,13 +272,9 @@ fun ChatModalDialog(
 ) {
   var input by remember { mutableStateOf("") }
   val listState = rememberLazyListState()
-  val focusManager = LocalFocusManager.current
-  val keyboardController = LocalSoftwareKeyboardController.current
-  val textToolbar = LocalTextToolbar.current
+  var clearInputOverlays by remember { mutableStateOf({}) }
   val safeDismiss = {
-    if (textToolbar.status == TextToolbarStatus.Shown) textToolbar.hide()
-    focusManager.clearFocus(force = true)
-    keyboardController?.hide()
+    clearInputOverlays()
     onDismiss()
   }
 
@@ -295,7 +293,10 @@ fun ChatModalDialog(
     onDismissRequest = safeDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
-    Box(modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.85f).imePadding()) {
+    ProvideSafeTextToolbar {
+      val innerClear = rememberClearInputOverlays()
+      LaunchedEffect(innerClear) { clearInputOverlays = innerClear }
+      Box(modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.85f).imePadding()) {
       Card(
         modifier = Modifier.fillMaxSize(),
         shape = RoundedCornerShape(20.dp),
@@ -372,7 +373,7 @@ fun ChatModalDialog(
           )
           IconButton(
             onClick = {
-              if (textToolbar.status == TextToolbarStatus.Shown) textToolbar.hide()
+              clearInputOverlays()
               onSendMessage(input) { input = "" }
             },
             modifier =
@@ -395,6 +396,7 @@ fun ChatModalDialog(
         toast = toast,
         modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
       )
+      }
     }
   }
 }
@@ -772,14 +774,7 @@ fun EditNameDialog(
   onDismiss: () -> Unit,
 ) {
   var name by remember { mutableStateOf(initialName) }
-  val focusManager = LocalFocusManager.current
-  val keyboardController = LocalSoftwareKeyboardController.current
-  val textToolbar = LocalTextToolbar.current
-  val clearInputOverlays = {
-    if (textToolbar.status == TextToolbarStatus.Shown) textToolbar.hide()
-    focusManager.clearFocus(force = true)
-    keyboardController?.hide()
-  }
+  var clearInputOverlays by remember { mutableStateOf({}) }
   val safeDismiss = {
     clearInputOverlays()
     onDismiss()
@@ -788,23 +783,27 @@ fun EditNameDialog(
     onDismissRequest = safeDismiss,
     title = { Text("Edit Username (Free)", fontWeight = FontWeight.Bold) },
     text = {
-      Column {
-        OutlinedTextField(
-          value = name,
-          onValueChange = { name = it },
-          label = { Text("New Free Fire Name") },
-          leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("edit_name_input"),
-        )
-        if (toast?.isError == true) {
-          Spacer(modifier = Modifier.height(8.dp))
-          Text(
-            text = toast.message,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = ErrorRed,
+      ProvideSafeTextToolbar {
+        val innerClear = rememberClearInputOverlays()
+        LaunchedEffect(innerClear) { clearInputOverlays = innerClear }
+        Column {
+          OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("New Free Fire Name") },
+            leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("edit_name_input"),
           )
+          if (toast?.isError == true) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+              text = toast.message,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = ErrorRed,
+            )
+          }
         }
       }
     },
@@ -833,14 +832,7 @@ fun ChangePasswordDialog(
   onDismiss: () -> Unit,
 ) {
   var newPass by remember { mutableStateOf("") }
-  val focusManager = LocalFocusManager.current
-  val keyboardController = LocalSoftwareKeyboardController.current
-  val textToolbar = LocalTextToolbar.current
-  val clearInputOverlays = {
-    if (textToolbar.status == TextToolbarStatus.Shown) textToolbar.hide()
-    focusManager.clearFocus(force = true)
-    keyboardController?.hide()
-  }
+  var clearInputOverlays by remember { mutableStateOf({}) }
   val safeDismiss = {
     clearInputOverlays()
     onDismiss()
@@ -849,24 +841,28 @@ fun ChangePasswordDialog(
     onDismissRequest = safeDismiss,
     title = { Text("Change Password (₹10 Fee)", fontWeight = FontWeight.Bold) },
     text = {
-      Column {
-        OutlinedTextField(
-          value = newPass,
-          onValueChange = { newPass = it },
-          label = { Text("Enter New Password") },
-          leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
-          visualTransformation = PasswordVisualTransformation(),
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth(),
-        )
-        if (toast?.isError == true) {
-          Spacer(modifier = Modifier.height(8.dp))
-          Text(
-            text = toast.message,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = ErrorRed,
+      ProvideSafeTextToolbar {
+        val innerClear = rememberClearInputOverlays()
+        LaunchedEffect(innerClear) { clearInputOverlays = innerClear }
+        Column {
+          OutlinedTextField(
+            value = newPass,
+            onValueChange = { newPass = it },
+            label = { Text("Enter New Password") },
+            leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
           )
+          if (toast?.isError == true) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+              text = toast.message,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = ErrorRed,
+            )
+          }
         }
       }
     },
